@@ -1,0 +1,15 @@
+* [33mc11b1f1[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m rr
+* [33md130cc1[m otp transfer
+* [33m3e9314e[m Fix MissingSchemaError by importing User model in admin transfer approval route
+* [33mcba68de[m Support IBAN and longer account numbers for external transfers
+* [33m6f12f75[m Support IBAN and longer account numbers for external transfers
+* [33m8226012[m Fix receipt From/To labels to show real names, add accountType to history populate
+* [33m1b48ee2[m Fix empty TransactionReceipt.js component file
+* [33m5cab439[m Add transaction receipts (transfer success screen + click-to-view on transaction history)
+* [33mc96b1fb[m Add update_limit action to admin users route
+* [33mb130ceb[m Add daily transfer limit control, one card per account, admin BCC on all emails, mobile layout fixes
+* [33m9ac6e02[m cards
+* [33m4fad6d1[m reavel remove
+* [33m3308b84[m fix card layout overflow
+* [33m7917347[m routing number
+* [33m4fed2cc[m footer pages

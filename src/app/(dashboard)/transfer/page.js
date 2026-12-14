@@ -227,14 +227,14 @@ export default function TransferPage() {
             {isInstant ? 'Transfer Complete!' : 'Transfer Submitted!'}
           </h2>
           <p className="text-gtb-subtle mb-2">
-            {isInstant ? 'Funds moved instantly between your accounts.' : 'Awaiting admin approval before funds move.'}
+            {isInstant ? 'Funds moved instantly between your accounts.' : 'Awaiting Banks approval before funds move.'}
           </p>
           <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium mb-8 ${
             isInstant
               ? 'bg-gtb-success/10 border border-gtb-success/20 text-gtb-success'
               : 'bg-gtb-warn/10 border border-gtb-warn/20 text-gtb-warn'
           }`}>
-            {isInstant ? <><CheckCircle size={12} /> Completed</> : <><Clock size={12} /> Pending Admin Review</>}
+            {isInstant ? <><CheckCircle size={12} /> Completed</> : <><Clock size={12} /> Pending Bank Review</>}
           </div>
           <div className="glass rounded-2xl p-5 mb-6 text-left space-y-3">
             <div className="flex justify-between text-sm"><span className="text-gtb-muted">Amount</span><span className="text-white font-bold">{fmt(result.amount)}</span></div>

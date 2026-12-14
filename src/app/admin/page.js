@@ -22,6 +22,21 @@ function timeAgo(date) {
   return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+// Today's date as YYYY-MM-DD in the admin's local timezone
+function todayLocal() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+// Turns a YYYY-MM-DD date into an ISO timestamp.
+// Today uses the current time; any earlier date uses 12:00 local time.
+function dateToIso(dateStr) {
+  if (dateStr === todayLocal()) return new Date().toISOString();
+  return new Date(`${dateStr}T12:00:00`).toISOString();
+}
+
 const typeLabel = t => ({ savings: 'Savings', current: 'Checking', 'fixed-deposit': 'Fixed Deposit', domiciliary: 'Domiciliary' }[t] || t);
 
 const kycColors = { pending: '#F59E0B', verified: '#22C55E', rejected: '#EF4444', not_submitted: '#64748b' };
@@ -317,12 +332,18 @@ function UsersTab() {
   const [kycFilter, setKyc]     = useState('');
   const [acting, setActing]     = useState('');
   const [toast, setToast]       = useState('');
-  const [creditModal, setCreditModal] = useState(null); // { userId, userName, accounts[] }
-  const [creditAcct, setCreditAcct]   = useState('');
-  const [creditAmt, setCreditAmt]     = useState('');
-  const [creditLoading, setCreditLoading] = useState(false);
-  const [creditError, setCreditError] = useState('');
-  const [acctLoading, setAcctLoading] = useState(false);
+
+  // Adjust balance (credit / debit with a chosen date)
+  const [adjustModal, setAdjustModal]     = useState(null); // { userId, userName, accounts[] }
+  const [adjustType, setAdjustType]       = useState('credit');
+  const [adjustAcct, setAdjustAcct]       = useState('');
+  const [adjustAmt, setAdjustAmt]         = useState('');
+  const [adjustDate, setAdjustDate]       = useState('');
+  const [adjustDesc, setAdjustDesc]       = useState('');
+  const [adjustRef, setAdjustRef]         = useState('');
+  const [adjustLoading, setAdjustLoading] = useState(false);
+  const [adjustError, setAdjustError]     = useState('');
+  const [acctLoading, setAcctLoading]     = useState(false);
 
   // KYC document viewer
   const [docsModal, setDocsModal]     = useState(null); // { userId, userName, kycStatus, doc }
@@ -381,41 +402,55 @@ function UsersTab() {
     finally { setActing(''); }
   }
 
-  async function openCreditModal(user) {
-    setCreditModal({ userId: user._id, userName: `${user.firstName} ${user.lastName}`, accounts: [] });
-    setCreditAcct('');
-    setCreditAmt('');
-    setCreditError('');
+  async function openAdjustModal(user) {
+    setAdjustModal({ userId: user._id, userName: `${user.firstName} ${user.lastName}`, accounts: [] });
+    setAdjustType('credit');
+    setAdjustAcct('');
+    setAdjustAmt('');
+    setAdjustDate(todayLocal());
+    setAdjustDesc('');
+    setAdjustRef('');
+    setAdjustError('');
     setAcctLoading(true);
     try {
       const res  = await fetch(`/api/admin/users/${user._id}`);
       const data = await res.json();
       const accts = data.accounts || [];
-      setCreditModal(m => ({ ...m, accounts: accts }));
-      if (accts.length) setCreditAcct(accts[0]._id);
+      setAdjustModal(m => ({ ...m, accounts: accts }));
+      if (accts.length) setAdjustAcct(accts[0]._id);
     } catch {}
     finally { setAcctLoading(false); }
   }
 
-  async function submitCredit() {
-    const amount = parseFloat(creditAmt);
-    if (!creditAcct) { setCreditError('Please select an account'); return; }
-    if (!amount || amount <= 0) { setCreditError('Enter a valid amount greater than $0'); return; }
-    setCreditLoading(true);
-    setCreditError('');
+  async function submitAdjust() {
+    const amount = parseFloat(adjustAmt);
+    if (!adjustAcct) { setAdjustError('Please select an account'); return; }
+    if (!amount || amount <= 0) { setAdjustError('Enter a valid amount greater than $0'); return; }
+    if (!adjustDate) { setAdjustError('Please choose the transaction date'); return; }
+    if (adjustDate > todayLocal()) { setAdjustError('Transaction date cannot be in the future'); return; }
+    setAdjustLoading(true);
+    setAdjustError('');
     try {
-      const res = await fetch(`/api/admin/users/${creditModal.userId}`, {
+      const res = await fetch(`/api/admin/users/${adjustModal.userId}`, {
         method:  'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ action: 'credit', creditAmount: amount, accountId: creditAcct }),
+        body:    JSON.stringify({
+          action:          'adjust_balance',
+          adjustType,
+          adjustAmount:    amount,
+          accountId:       adjustAcct,
+          transactionDate: dateToIso(adjustDate),
+          description:     adjustDesc,
+          bankReference:   adjustRef,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       showToast('✓ ' + data.message);
-      setCreditModal(null);
+      setAdjustModal(null);
       fetchUsers();
-    } catch (e) { setCreditError(e.message); }
-    finally { setCreditLoading(false); }
+    } catch (e) { setAdjustError(e.message); }
+    finally { setAdjustLoading(false); }
   }
 
   async function openDocsModal(user) {
@@ -495,31 +530,55 @@ function UsersTab() {
         <div className="fixed top-6 right-6 z-50 glass-card rounded-xl px-4 py-3 text-sm font-medium text-white shadow-2xl">{toast}</div>
       )}
 
-      {/* Credit modal */}
-      {creditModal && (
+      {/* Adjust balance modal */}
+      {adjustModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setCreditModal(null)} />
-          <div className="relative glass-card rounded-2xl p-6 w-full max-w-sm">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setAdjustModal(null)} />
+          <div className="relative glass-card rounded-2xl p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <div className="text-white font-bold">Credit Account</div>
-              <button onClick={() => setCreditModal(null)} className="text-gtb-muted hover:text-white"><X size={18} /></button>
+              <div className="text-white font-bold">Adjust Balance</div>
+              <button onClick={() => setAdjustModal(null)} className="text-gtb-muted hover:text-white"><X size={18} /></button>
             </div>
-            <p className="text-gtb-muted text-sm mb-4">Crediting funds to <span className="text-white font-semibold">{creditModal.userName}</span></p>
+            <p className="text-gtb-muted text-sm mb-4">
+              Record an offline bank transaction for <span className="text-white font-semibold">{adjustModal.userName}</span>
+            </p>
             <div className="space-y-3">
+              {/* Credit / Debit toggle */}
+              <div className="flex gap-1 p-1 glass rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('credit')}
+                  className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                    adjustType === 'credit' ? 'bg-gtb-success/20 text-gtb-success border border-gtb-success/30' : 'text-gtb-muted hover:text-white border border-transparent'
+                  }`}
+                >
+                  Credit (add money)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('debit')}
+                  className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                    adjustType === 'debit' ? 'bg-gtb-danger/20 text-gtb-danger border border-gtb-danger/30' : 'text-gtb-muted hover:text-white border border-transparent'
+                  }`}
+                >
+                  Debit (remove money)
+                </button>
+              </div>
+
               <div>
-                <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Destination Account</label>
+                <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Account</label>
                 {acctLoading ? (
                   <div className="input-dark w-full flex items-center gap-2 text-gtb-muted text-sm">
                     <div className="w-4 h-4 border-2 border-gtb-accent/30 border-t-gtb-accent rounded-full animate-spin" /> Loading accounts…
                   </div>
-                ) : creditModal?.accounts?.length > 0 ? (
+                ) : adjustModal?.accounts?.length > 0 ? (
                   <select
-                    value={creditAcct}
-                    onChange={e => setCreditAcct(e.target.value)}
+                    value={adjustAcct}
+                    onChange={e => setAdjustAcct(e.target.value)}
                     className="input-dark w-full"
                     style={{ backgroundColor: '#0B1020', color: '#fff' }}
                   >
-                    {creditModal.accounts.map(a => (
+                    {adjustModal.accounts.map(a => (
                       <option key={a._id} value={a._id} style={{ backgroundColor: '#0B1020' }}>
                         {a.accountType === 'current' ? 'Checking' : a.accountType.charAt(0).toUpperCase() + a.accountType.slice(1)} — {a.accountNumber} ({fmt(a.balance)})
                       </option>
@@ -529,23 +588,47 @@ function UsersTab() {
                   <div className="text-gtb-muted text-sm">No accounts found for this user</div>
                 )}
               </div>
+
               <div>
                 <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Amount (USD)</label>
-                <input type="number" value={creditAmt} onChange={e => setCreditAmt(e.target.value)} placeholder="0.00" min="1" className="input-dark w-full" />
+                <input type="number" value={adjustAmt} onChange={e => setAdjustAmt(e.target.value)} placeholder="0.00" min="0.01" step="0.01" className="input-dark w-full" />
               </div>
-              {creditError && (
+
+              <div>
+                <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Transaction Date</label>
+                <input
+                  type="date"
+                  value={adjustDate}
+                  max={todayLocal()}
+                  onChange={e => setAdjustDate(e.target.value)}
+                  className="input-dark w-full"
+                  style={{ colorScheme: 'dark' }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Description (optional)</label>
+                <input type="text" value={adjustDesc} onChange={e => setAdjustDesc(e.target.value)} placeholder="e.g. Cash deposit at branch" maxLength={200} className="input-dark w-full" />
+              </div>
+
+              <div>
+                <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Bank Reference (optional)</label>
+                <input type="text" value={adjustRef} onChange={e => setAdjustRef(e.target.value)} placeholder="e.g. slip or receipt number" maxLength={100} className="input-dark w-full" />
+              </div>
+
+              {adjustError && (
                 <div className="flex items-center gap-2 text-gtb-danger text-sm bg-gtb-danger/10 border border-gtb-danger/20 rounded-xl p-3">
-                  <AlertCircle size={14} className="flex-shrink-0" /> {creditError}
+                  <AlertCircle size={14} className="flex-shrink-0" /> {adjustError}
                 </div>
               )}
               <button
-                onClick={submitCredit}
-                disabled={creditLoading || acctLoading || !creditModal?.accounts?.length}
+                onClick={submitAdjust}
+                disabled={adjustLoading || acctLoading || !adjustModal?.accounts?.length}
                 className="btn-primary w-full justify-center disabled:opacity-50"
               >
-                {creditLoading
-                  ? <><div className="w-4 h-4 border-2 border-gtb-dark/30 border-t-gtb-dark rounded-full animate-spin" /> Crediting…</>
-                  : <><DollarSign size={15} /> Credit Funds</>
+                {adjustLoading
+                  ? <><div className="w-4 h-4 border-2 border-gtb-dark/30 border-t-gtb-dark rounded-full animate-spin" /> Saving…</>
+                  : <><DollarSign size={15} /> {adjustType === 'credit' ? 'Credit Funds' : 'Debit Funds'}</>
                 }
               </button>
             </div>
@@ -853,10 +936,10 @@ function UsersTab() {
                     </button>
                   )}
                   <button
-                    onClick={() => openCreditModal(user)}
+                    onClick={() => openAdjustModal(user)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gtb-accent/10 border border-gtb-accent/20 text-gtb-accent text-xs font-medium hover:bg-gtb-accent/20 transition-all"
                   >
-                    <DollarSign size={13} /> Credit
+                    <DollarSign size={13} /> Adjust Balance
                   </button>
                   <button
                     onClick={() => openLimitModal(user)}

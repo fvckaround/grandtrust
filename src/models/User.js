@@ -32,6 +32,10 @@ const userSchema = new mongoose.Schema(
     isVerified: { type: Boolean, default: false },
     otpCode: { type: String, select: false },
     otpExpiresAt: { type: Date, select: false },
+    transferOtpCode: { type: String, select: false },
+    transferOtpExpiresAt: { type: Date, select: false },
+    transferOtpAttempts: { type: Number, default: 0, select: false },
+    transferOtpSentAt: { type: Date, select: false },
     lastLogin: { type: Date },
     loginAttempts: { type: Number, default: 0 },
     lockUntil:   { type: Date },
@@ -78,6 +82,10 @@ userSchema.set('toJSON', {
     delete obj.twoFactorSecret;
     delete obj.otpCode;
     delete obj.otpExpiresAt;
+    delete obj.transferOtpCode;
+    delete obj.transferOtpExpiresAt;
+    delete obj.transferOtpAttempts;
+    delete obj.transferOtpSentAt;
     return obj;
   },
 });

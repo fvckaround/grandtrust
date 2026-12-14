@@ -249,6 +249,21 @@ export async function sendOtpEmail({ to, name, otp }) {
   return send({ to, subject: "Your GrandTrust Bank Verification Code", html });
 }
 
+// ---------- 11b. Transfer OTP ----------
+export async function sendTransferOtpEmail({ to, name, otp, amount, currency, recipientName }) {
+  const html = wrapEmail({
+    heading: "Confirm Your Transfer",
+    body: `
+      <p>Hi ${name}, use the code below to confirm your transfer of <strong>${fmtAmount(amount, currency)}</strong> to <strong>${recipientName}</strong>.</p>
+      <p style="font-size:32px; font-weight:bold; letter-spacing:8px; color:#0A2540; text-align:center; margin:24px 0;">
+        ${otp}
+      </p>
+      <p>This code expires in 10 minutes. If you did not start this transfer, do not share this code and contact support immediately.</p>
+    `,
+  });
+  return send({ to, subject: "Transfer Verification Code - GrandTrust Bank", html });
+}
+
 // ---------- 12. KYC status ----------
 export async function sendKycStatusEmail({ to, name, status, reason }) {
   // status: "verified" | "rejected"

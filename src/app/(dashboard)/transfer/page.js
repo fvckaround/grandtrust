@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import {
   Send, CheckCircle, AlertCircle, ArrowLeft, User,
-  DollarSign, ChevronDown, ArrowLeftRight, Globe, Building2, Clock, Receipt
+  DollarSign, ChevronDown, ArrowLeftRight, Globe, Building2, Clock, Receipt, ShieldCheck
 } from 'lucide-react';
 import Link from 'next/link';
 import TransactionReceipt from '@/components/TransactionReceipt';
@@ -86,6 +86,9 @@ export default function TransferPage() {
   const [error, setError]         = useState('');
   const [result, setResult]       = useState(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  // OTP
+  const [otp, setOtp]             = useState('');
+  const [resendIn, setResendIn]   = useState(0);
 
   const active = accounts.filter(a => a.status === 'active');
 
@@ -125,6 +128,13 @@ export default function TransferPage() {
     return () => clearTimeout(t);
   }, [toNumber, verifyAccount, type]);
 
+  // Resend countdown for the OTP step
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn(s => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
   // Effective toAccountNumber depending on type
   const isExternal = type === 'external';
   const effectiveToNumber = isOwn ? toAccount?.accountNumber : toNumber;
@@ -135,10 +145,12 @@ export default function TransferPage() {
     !!recipient
   );
 
-  async function handleTransfer() {
+  // First call (no code) asks the server to email a code.
+  // Second call (with code) verifies it and completes the transfer.
+  async function submitTransfer(code) {
     setLoading(true); setError('');
     try {
-      const body = isExternal
+      const baseBody = isExternal
         ? {
             fromAccountId: fromId,
             toAccountNumber: externalRef,
@@ -155,6 +167,8 @@ export default function TransferPage() {
             transferType: type,
           };
 
+      const body = code ? { ...baseBody, otp: code } : baseBody;
+
       const res = await fetch('/api/transaction/transfer', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -162,11 +176,23 @@ export default function TransferPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+
+      if (data.otpRequired) {
+        setOtp('');
+        setResendIn(data.resendInSeconds || 30);
+        setStep(2);
+        return;
+      }
+
       setResult(data);
       setStep(3);
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
+
+  function handleTransfer() { submitTransfer(); }
+  function handleVerify()   { submitTransfer(otp); }
+  function handleResend()   { setOtp(''); submitTransfer(); }
 
   // ── Success screen ──
   if (step === 3 && result) {
@@ -223,13 +249,98 @@ export default function TransferPage() {
           </button>
 
           <div className="flex gap-3">
-            <button onClick={() => { setStep(1); setAmount(''); setNarration(''); setRecipient(null); setToNumber(''); setResult(null); }}
+            <button onClick={() => { setStep(1); setAmount(''); setNarration(''); setRecipient(null); setToNumber(''); setResult(null); setOtp(''); setError(''); }}
               className="btn-ghost flex-1 justify-center">New Transfer</button>
             <Link href="/transactions" className="btn-primary flex-1 justify-center">View Status</Link>
           </div>
         </div>
 
         {showReceipt && <TransactionReceipt txn={receiptTxn} onClose={() => setShowReceipt(false)} />}
+      </div>
+    );
+  }
+
+  // ── OTP verification screen ──
+  if (step === 2) {
+    const recipientLabel = isOwn
+      ? (toAccount ? `${toAccount.accountType === 'current' ? 'Checking' : toAccount.accountType} — ${toAccount.accountNumber}` : 'your account')
+      : isExternal
+        ? extAcctName
+        : (recipient?.name || toNumber);
+
+    return (
+      <div className="px-4 sm:px-6 py-6 max-w-lg mx-auto">
+        <div className="mb-6 flex items-center gap-3">
+          <button
+            onClick={() => { setStep(1); setOtp(''); setError(''); }}
+            className="text-gtb-muted hover:text-white transition-colors"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <div>
+            <h1 className="text-xl font-black text-white">Verify Transfer</h1>
+            <p className="text-gtb-muted text-sm">Confirm this transfer with your email code</p>
+          </div>
+        </div>
+
+        <div className="glass-card rounded-3xl p-6 space-y-5">
+          <div className="flex flex-col items-center text-center">
+            <div className="w-14 h-14 rounded-full flex items-center justify-center mb-4 bg-gtb-accent/10 border border-gtb-accent/30">
+              <ShieldCheck size={26} className="text-gtb-accent" />
+            </div>
+            <p className="text-gtb-subtle text-sm">
+              We sent a 6-digit code to your email to confirm sending{' '}
+              <span className="text-white font-bold">{fmt(parsed)}</span> to{' '}
+              <span className="text-white font-semibold">{recipientLabel}</span>.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-gtb-muted text-xs mb-2 uppercase tracking-wider">Verification Code</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="••••••"
+              value={otp}
+              onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="input-dark w-full text-center text-2xl font-bold font-mono tracking-[0.5em]"
+              maxLength={6}
+              autoFocus
+            />
+          </div>
+
+          {error && (
+            <div className="flex items-start gap-2 bg-gtb-danger/10 border border-gtb-danger/20 rounded-xl p-3 text-gtb-danger text-sm">
+              <AlertCircle size={16} className="flex-shrink-0 mt-0.5" /> {error}
+            </div>
+          )}
+
+          <button
+            onClick={handleVerify}
+            disabled={loading || otp.length !== 6}
+            className="btn-primary w-full justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? (
+              <div className="flex items-center gap-2">
+                <div className="w-4 h-4 border-2 border-gtb-dark/30 border-t-gtb-dark rounded-full animate-spin" /> Verifying…
+              </div>
+            ) : (
+              <><Send size={16} /> Verify &amp; Send</>
+            )}
+          </button>
+
+          <div className="text-center text-sm text-gtb-muted">
+            Didn&apos;t get the code?{' '}
+            <button
+              onClick={handleResend}
+              disabled={resendIn > 0 || loading}
+              className="text-gtb-accent font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
